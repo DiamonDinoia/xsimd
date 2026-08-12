@@ -365,6 +365,10 @@ struct batch_int_test
             INFO("countl_zero, pattern " << s);
             CHECK_BATCH_EQ(xsimd::countl_zero(batch_type::load_unaligned(in.data())), expected);
         }
+        array_type width;
+        width.fill(value_type(sizeof(value_type) * CHAR_BIT));
+        INFO("countl_zero of zero");
+        CHECK_BATCH_EQ(xsimd::countl_zero(batch_type(value_type(0))), width);
     }
 
     void test_countr_zero() const
@@ -378,6 +382,10 @@ struct batch_int_test
             INFO("countr_zero, pattern " << s);
             CHECK_BATCH_EQ(xsimd::countr_zero(batch_type::load_unaligned(in.data())), expected);
         }
+        array_type width;
+        width.fill(value_type(sizeof(value_type) * CHAR_BIT));
+        INFO("countr_zero of zero");
+        CHECK_BATCH_EQ(xsimd::countr_zero(batch_type(value_type(0))), width);
     }
 
     void test_bit_reverse() const
