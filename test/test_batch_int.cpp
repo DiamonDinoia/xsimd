@@ -685,6 +685,16 @@ TEST_CASE("[batch bit_matmul]")
         INFO("bit_matmul with a different matrix per lane");
         CHECK_BATCH_EQ(xsimd::bit_matmul(b, bm), expected);
     }
+
+    // the op is per byte, so a wider or signed element type has to give the
+    // same bytes as the uint8_t batch reinterpreted
+    word_batch arbitrary(uint64_t(0x0123456789ABCDEF));
+    INFO("bit_matmul on a 64 bit element type");
+    CHECK_BATCH_EQ(xsimd::bit_matmul(xsimd::bitwise_cast<uint64_t>(b), arbitrary),
+                   xsimd::bitwise_cast<uint64_t>(xsimd::bit_matmul(b, arbitrary)));
+    INFO("bit_matmul with xor on a signed element type");
+    CHECK_BATCH_EQ(xsimd::bit_matmul<0xA5>(xsimd::bitwise_cast<int16_t>(b), arbitrary),
+                   xsimd::bitwise_cast<int16_t>(xsimd::bit_matmul<0xA5>(b, arbitrary)));
 }
 
 TEST_CASE("[batch multishift]")
