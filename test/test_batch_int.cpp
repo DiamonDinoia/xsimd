@@ -602,6 +602,16 @@ TEST_CASE("[batch bit_permute]")
     INFO("bit_permute matches bit_reverse");
     CHECK_BATCH_EQ(xsimd::bit_permute(b, xsimd::bit_permute_constant<7, 6, 5, 4, 3, 2, 1, 0> {}),
                    xsimd::bit_reverse(b));
+
+    // the op is per byte, so a wider or signed element type has to give the
+    // same bytes as the uint8_t batch reinterpreted
+    using cst = xsimd::bit_permute_constant<3, 0, 6, 1, 7, 2, 5, 4>;
+    INFO("bit_permute on a 64 bit element type");
+    CHECK_BATCH_EQ(xsimd::bit_permute(xsimd::bitwise_cast<uint64_t>(b), cst {}),
+                   xsimd::bitwise_cast<uint64_t>(xsimd::bit_permute(b, cst {})));
+    INFO("bit_permute on a signed element type");
+    CHECK_BATCH_EQ(xsimd::bit_permute(xsimd::bitwise_cast<int32_t>(b), cst {}),
+                   xsimd::bitwise_cast<int32_t>(xsimd::bit_permute(b, cst {})));
 }
 
 TEST_CASE("[batch bit_matmul]")
