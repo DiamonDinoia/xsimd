@@ -136,14 +136,19 @@ if (doctest_FOUND)
     endif()
     target_link_libraries(test_xsimd PRIVATE doctest::doctest)
 elseif(DOWNLOAD_DOCTEST)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/download_checked.cmake")
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/doctest")
-    file(DOWNLOAD
+    # the release-asset host fails transiently in CI; the second URL is the same
+    # header from the pinned v2.4.9 tag
+    set(DOCTEST_URLS
         "https://github.com/doctest/doctest/releases/download/v2.4.9/doctest.h"
-        "${CMAKE_CURRENT_BINARY_DIR}/doctest/doctest.h"
-        STATUS DOWNLOAD_DOCTEST_STATUS)
-    list(GET DOWNLOAD_DOCTEST_STATUS 0 DOWNLOAD_DOCTEST_STATUS_CODE)
-    list(GET DOWNLOAD_DOCTEST_STATUS 1 DOWNLOAD_DOCTEST_ERROR_MESSAGE)
-    if(${DOWNLOAD_DOCTEST_STATUS_CODE} EQUAL 0)
+        "https://raw.githubusercontent.com/doctest/doctest/v2.4.9/doctest/doctest.h")
+    set(DOCTEST_SHA256
+        "d97018c382c2db2530b38a4557679ef2046255dfb4d1fdcbf2314904d612cfe5"
+        "041dced3b82ed2d6c920977fcba16e8b9e49daaa200c81ba0ccec529a4f1fd5d")
+    xsimd_download_checked("${CMAKE_CURRENT_BINARY_DIR}/doctest/doctest.h"
+        DOCTEST_URLS DOCTEST_SHA256 DOCTEST_DOWNLOADED)
+    if(DOCTEST_DOWNLOADED)
         message(STATUS "Successfully downloaded doctest.h")
     else()
         message(FATAL_ERROR "Error occurred during download of doctest: ${DOWNLOAD_DOCTEST_ERROR_MESSAGE}")
@@ -162,6 +167,10 @@ if(ENABLE_XTL_COMPLEX)
 endif()
 
 add_test(NAME test_xsimd COMMAND test_xsimd)
+# the scratch path holds URL-unsafe characters so the URL encoding runs in ctest
+add_test(NAME test_download_checked
+    COMMAND ${CMAKE_COMMAND} "-DTEST_TMP_DIR=${CMAKE_CURRENT_BINARY_DIR}/tmp dir #1 %x"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_download_checked.cmake)
 
 add_custom_target(xtest COMMAND test_xsimd DEPENDS test_xsimd)
 
