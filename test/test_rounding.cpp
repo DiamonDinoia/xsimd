@@ -14,6 +14,8 @@
 
 #include "test_utils.hpp"
 
+#include <cfenv>
+
 template <class B>
 struct rounding_test
 {
@@ -167,4 +169,46 @@ TEST_CASE_TEMPLATE("[rounding]", B, BATCH_FLOAT_TYPES)
     rounding_test<B> Test;
     Test.test_rounding_functions();
 }
+
+#if XSIMD_WITH_SSE4_1 && !XSIMD_WITH_EMULATED && !defined(_MSC_VER) && !defined(__FAST_MATH__)
+// Rounds x on all lanes, checks the value against libm and returns whether FE_INEXACT is raised.
+template <class B, class F>
+static bool raises_inexact(F rounding, typename B::value_type x)
+{
+    // volatile keeps the batch operation between the two fenv calls
+    volatile typename B::value_type in = x, out;
+    std::feclearexcept(FE_INEXACT);
+    out = rounding(B(in)).get(0);
+    const bool raised = std::fetestexcept(FE_INEXACT) != 0;
+    CHECK_EQ(out, rounding(x));
+    return raised;
+}
+
+// Only rint may raise FE_INEXACT. Its check also proves that the test can see the flag.
+TEST_CASE_TEMPLATE("[rounding] FE_INEXACT", B, BATCH_FLOAT_TYPES)
+{
+    using value_type = typename B::value_type;
+    // Intel SDE, which runs the AVX-512 tests, ignores the suppress bit of vrndscalepd
+    if (XSIMD_WITH_AVX512F && sizeof(value_type) == 8)
+        return;
+    const value_type large = std::ldexp(value_type(1), std::numeric_limits<value_type>::digits);
+    for (value_type x : { value_type(0.25), value_type(-2.5), large - 1, large + 2 })
+    {
+        CAPTURE(x);
+        CHECK_FALSE(raises_inexact<B>([](auto const& v)
+                                      { return xsimd::ceil(v); }, x));
+        CHECK_FALSE(raises_inexact<B>([](auto const& v)
+                                      { return xsimd::floor(v); }, x));
+        CHECK_FALSE(raises_inexact<B>([](auto const& v)
+                                      { return xsimd::trunc(v); }, x));
+        CHECK_FALSE(raises_inexact<B>([](auto const& v)
+                                      { return xsimd::round(v); }, x));
+        CHECK_FALSE(raises_inexact<B>([](auto const& v)
+                                      { return xsimd::nearbyint(v); }, x));
+        CHECK_EQ(raises_inexact<B>([](auto const& v)
+                                   { return xsimd::rint(v); }, x),
+                 x != std::rint(x));
+    }
+}
+#endif
 #endif

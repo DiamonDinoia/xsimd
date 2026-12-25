@@ -452,12 +452,12 @@ namespace xsimd
         template <class A>
         XSIMD_INLINE batch<float, A> ceil(batch<float, A> const& self, requires_arch<avx>) noexcept
         {
-            return _mm256_ceil_ps(self);
+            return _mm256_round_ps(self, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
         }
         template <class A>
         XSIMD_INLINE batch<double, A> ceil(batch<double, A> const& self, requires_arch<avx>) noexcept
         {
-            return _mm256_ceil_pd(self);
+            return _mm256_round_pd(self, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
         }
 
         namespace detail
@@ -588,12 +588,12 @@ namespace xsimd
         template <class A>
         XSIMD_INLINE batch<float, A> floor(batch<float, A> const& self, requires_arch<avx>) noexcept
         {
-            return _mm256_floor_ps(self);
+            return _mm256_round_ps(self, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
         }
         template <class A>
         XSIMD_INLINE batch<double, A> floor(batch<double, A> const& self, requires_arch<avx>) noexcept
         {
-            return _mm256_floor_pd(self);
+            return _mm256_round_pd(self, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
         }
 
         // from_mask
@@ -1361,12 +1361,12 @@ namespace xsimd
         template <class A>
         XSIMD_INLINE batch<float, A> nearbyint(batch<float, A> const& self, requires_arch<avx>) noexcept
         {
-            return _mm256_round_ps(self, _MM_FROUND_TO_NEAREST_INT);
+            return _mm256_round_ps(self, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
         }
         template <class A>
         XSIMD_INLINE batch<double, A> nearbyint(batch<double, A> const& self, requires_arch<avx>) noexcept
         {
-            return _mm256_round_pd(self, _MM_FROUND_TO_NEAREST_INT);
+            return _mm256_round_pd(self, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
         }
 
         // nearbyint_as_int
@@ -1482,6 +1482,18 @@ namespace xsimd
             typename batch<T, sse4_2>::register_type low = detail::lower_half(self), high = detail::upper_half(self);
             batch<T, sse4_2> blow(low), bhigh(high);
             return reduce_mul(blow * bhigh);
+        }
+
+        // rint
+        template <class A>
+        XSIMD_INLINE batch<float, A> rint(batch<float, A> const& self, requires_arch<avx>) noexcept
+        {
+            return _mm256_round_ps(self, _MM_FROUND_TO_NEAREST_INT);
+        }
+        template <class A>
+        XSIMD_INLINE batch<double, A> rint(batch<double, A> const& self, requires_arch<avx>) noexcept
+        {
+            return _mm256_round_pd(self, _MM_FROUND_TO_NEAREST_INT);
         }
 
         // rsqrt
@@ -2138,12 +2150,12 @@ namespace xsimd
         template <class A>
         XSIMD_INLINE batch<float, A> trunc(batch<float, A> const& self, requires_arch<avx>) noexcept
         {
-            return _mm256_round_ps(self, _MM_FROUND_TO_ZERO);
+            return _mm256_round_ps(self, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
         }
         template <class A>
         XSIMD_INLINE batch<double, A> trunc(batch<double, A> const& self, requires_arch<avx>) noexcept
         {
-            return _mm256_round_pd(self, _MM_FROUND_TO_ZERO);
+            return _mm256_round_pd(self, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
         }
 
         // zip_hi

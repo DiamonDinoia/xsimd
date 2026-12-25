@@ -38,14 +38,24 @@ namespace xsimd
             return select(truncated_self > self, truncated_self - 1, truncated_self);
         }
 
+        // rint
+        template <class A, class T>
+        XSIMD_INLINE batch<T, A> rint(batch<T, A> const& self, requires_arch<common>) noexcept
+        {
+            return nearbyint(self);
+        }
+
         // round
         template <class A, class T>
         XSIMD_INLINE batch<T, A> round(batch<T, A> const& self, requires_arch<common>) noexcept
         {
+            // only lanes below 2^nmb can have a fraction, and t + 1 is exact there
             auto v = abs(self);
-            auto c = ceil(v);
-            auto cp = select(c - 0.5 > v, c - 1, c);
-            return select(v > constants::maxflint<batch<T, A>>(), self, copysign(cp, self));
+            auto x = select(v < constants::twotonmb<batch<T, A>>(), v, batch<T, A>(0));
+            auto t = trunc(x);
+            auto r = t + select(x - t < 0.5, batch<T, A>(0), batch<T, A>(1));
+            // self ^ x is the sign on those lanes, and self on the others, where r is 0
+            return r | (self ^ x);
         }
 
         // trunc

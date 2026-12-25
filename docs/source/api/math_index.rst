@@ -152,6 +152,9 @@ Nearint operations:
 | :cpp:func:`rint`                      | nearest integers using current rounding mode       |
 +---------------------------------------+----------------------------------------------------+
 
+On x86 with SSE4.1 or newer, only :cpp:func:`rint` raises ``FE_INEXACT``. On older x86
+architectures all of these functions may raise it.
+
 
 ----
 
