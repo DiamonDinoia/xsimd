@@ -14,6 +14,8 @@
 
 #include "test_utils.hpp"
 
+#include <cfenv>
+
 template <class B>
 struct power_test
 {
@@ -45,6 +47,75 @@ struct power_test
         }
 
         expected.resize(nb_input);
+    }
+
+    // pow returns each result that value_type can represent, for example 3^2 = 9.
+    void test_pow_exact()
+    {
+        const auto limit = std::ldexp(value_type(1), std::numeric_limits<value_type>::digits);
+        for (int base = 2; base <= 10; ++base)
+        {
+            value_type expected(1);
+            for (int n = 1; expected * base <= limit; ++n)
+            {
+                expected *= base;
+                CAPTURE(base);
+                CAPTURE(n);
+                CHECK_EQ(pow(batch_type(base), batch_type(n)).get(0), expected);
+                CHECK_EQ(pow(batch_type(-base), batch_type(n)).get(0), n % 2 ? -expected : expected);
+            }
+            CHECK_EQ(pow(batch_type(base * base), batch_type(0.5)).get(0), value_type(base));
+        }
+        const auto min = (std::numeric_limits<value_type>::min)();
+        const auto max = (std::numeric_limits<value_type>::max)();
+        CHECK_EQ(pow(batch_type(min), batch_type(1)).get(0), min);
+        CHECK_EQ(pow(batch_type(max), batch_type(1)).get(0), max);
+    }
+
+    // The sampled error of pow for results over the full exponent range.
+    void test_pow_ulp()
+    {
+        using limits = std::numeric_limits<value_type>;
+        // At sampled points, pow and std::pow agree within 2 ulp.
+        const value_type max_ulp = 2;
+#if defined(__FAST_MATH__) || (XSIMD_WITH_NEON && !XSIMD_WITH_NEON64)
+        const double log_min = std::log(double((limits::min)() / limits::epsilon())); // a subnormal result or ulp can be 0
+#else
+        const double log_min = std::log(double(limits::denorm_min()));
+#endif
+        const double log_max = std::log(double((limits::max)()));
+        // Fast-math turns pow(exp2(a), b) into the less exact exp2(a * b), so a separate loop makes the inputs.
+        vector_type base(nb_input), exponent(nb_input);
+        for (size_t i = 0; i < nb_input; ++i)
+        {
+            const double t = (double(i) + 0.5) / double(nb_input);
+            const double u = std::fmod(double(i) * 0.6180339887498949, 1.);
+            // Odd lanes have a base near 1, which needs a large exponent.
+            const double x = i % 2 ? 1 + std::exp2(-1 - 20 * u) : std::exp2(limits::min_exponent * (1 - u) + (limits::max_exponent - 1) * u);
+            base[i] = value_type(x);
+            exponent[i] = value_type((log_min + (log_max - log_min) * t) / std::log(double(base[i])));
+        }
+        value_type error(0), error_base(0), error_exponent(0);
+        for (size_t i = 0; i < nb_input; i += size)
+        {
+            std::array<value_type, size> result;
+            pow(batch_type::load_unaligned(&base[i]), batch_type::load_unaligned(&exponent[i])).store_unaligned(result.data());
+            for (size_t j = 0; j < size; ++j)
+            {
+                const value_type expected = std::pow(base[i + j], exponent[i + j]);
+                const value_type ulp = std::nextafter(expected, (limits::max)()) - expected;
+                const value_type lane_error = std::abs(result[j] - expected) / ulp;
+                if (error <= max_ulp && !(lane_error <= error))
+                {
+                    error = lane_error;
+                    error_base = base[i + j];
+                    error_exponent = exponent[i + j];
+                }
+            }
+        }
+        CAPTURE(error_base);
+        CAPTURE(error_exponent);
+        CHECK_LE(error, max_ulp);
     }
 
     void test_power_functions()
@@ -118,6 +189,30 @@ struct power_test
         // Subtracting one here rounds to an even integer.
         const auto large_even = std::ldexp(value_type(1), std::numeric_limits<value_type>::digits) + value_type(2);
         CHECK(xsimd::all(pow(batch_type(-1), batch_type(large_even)) == batch_type(1)));
+        // The sign of a zero or infinite base with an odd, even and non-integer exponent.
+        CHECK(xsimd::all(value_type(1) / pow(batch_type(-0.), batch_type(3)) == batch_type(-inf)));
+        CHECK(xsimd::all(value_type(1) / pow(batch_type(-0.), batch_type(2)) == batch_type(inf)));
+        CHECK(xsimd::all(pow(batch_type(-0.), batch_type(-3)) == batch_type(-inf)));
+        CHECK(xsimd::all(pow(batch_type(-inf), batch_type(3)) == batch_type(-inf)));
+        CHECK(xsimd::all(pow(batch_type(-inf), batch_type(0.5)) == batch_type(inf)));
+        CHECK(xsimd::all(pow(batch_type(-inf), batch_type(-0.5)) == batch_type(0)));
+#ifdef FE_UPWARD
+        // A zero or infinite result of these arguments is exact in each rounding mode.
+        for (const int mode : { FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO })
+        {
+            volatile value_type v_zero = 0, v_inf = inf, v_two = 2;
+            const batch_type zero(v_zero), big(v_inf), two(v_two);
+            std::fesetround(mode);
+            const bool base_zero = xsimd::all(pow(zero, two) == zero) && xsimd::all(pow(zero, -two) == big);
+            const bool base_inf = xsimd::all(pow(big, two) == big) && xsimd::all(pow(big, -two) == zero);
+            const bool exponent_inf = xsimd::all(pow(two, big) == big) && xsimd::all(pow(two, -big) == zero);
+            std::fesetround(FE_TONEAREST);
+            CAPTURE(mode);
+            CHECK(base_zero);
+            CHECK(base_inf);
+            CHECK(exponent_inf);
+        }
+#endif
 
         // pow 0^-x
         {
@@ -189,6 +284,8 @@ struct power_test
 TEST_CASE_TEMPLATE("[power]", B, BATCH_FLOAT_TYPES)
 {
     power_test<B> Test;
+    Test.test_pow_exact();
+    Test.test_pow_ulp();
     Test.test_power_functions();
 }
 #endif
