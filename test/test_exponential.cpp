@@ -108,6 +108,54 @@ struct exponential_test
         }
     }
 
+    // f is exact to a few units in the last place at both ends of its range: from zero over the
+    // subnormal results to the smallest normal values, and from large finite values to infinity.
+    template <class F, class R>
+    void check_range_ends(const char* name, F f, R scalar_f, double log2_base)
+    {
+        using limits = std::numeric_limits<value_type>;
+        const size_t nb_points = 4096;
+        const double width = limits::digits + 4;
+        for (double first : { limits::min_exponent - limits::digits - 2., limits::max_exponent + 2 - width })
+        {
+            for (size_t i = 0; i < nb_points; i += size)
+            {
+                std::array<value_type, size> in, out;
+                for (size_t j = 0; j < size; ++j)
+                {
+                    in[j] = value_type((first + width * double(i + j) / nb_points) / log2_base);
+                }
+                f(batch_type::load_unaligned(in.data())).store_unaligned(out.data());
+                for (size_t j = 0; j < size; ++j)
+                {
+                    const value_type ref = scalar_f(in[j]);
+                    // finite, so that a finite result does not pass for an infinite reference
+                    const value_type tolerance = 4 * limits::epsilon() * (std::min)(ref, (limits::max)()) + limits::denorm_min();
+                    INFO(name, ": x = ", in[j], ", result = ", out[j], ", expected = ", ref);
+                    CHECK_UNARY(out[j] == ref || std::abs(out[j] - ref) <= tolerance);
+                }
+            }
+        }
+        const value_type inf = limits::infinity();
+        INFO(name);
+        CHECK_UNARY(xsimd::all(f(batch_type(-inf)) == batch_type(0)));
+        CHECK_UNARY(xsimd::all(f(batch_type(inf)) == batch_type(inf)));
+        CHECK_UNARY(xsimd::all(xsimd::isnan(f(batch_type(limits::quiet_NaN())))));
+    }
+
+    void test_range_ends()
+    {
+        check_range_ends("exp", [](batch_type const& x)
+                         { return exp(x); }, [](value_type x)
+                         { return std::exp(x); }, 1.4426950408889634);
+        check_range_ends("exp2", [](batch_type const& x)
+                         { return exp2(x); }, [](value_type x)
+                         { return std::exp2(x); }, 1.);
+        check_range_ends("exp10", [](batch_type const& x)
+                         { return exp10(x); }, [](value_type x)
+                         { return std::pow(value_type(10), x); }, 3.3219280948873623);
+    }
+
     void test_log_functions()
     {
         // log
@@ -183,6 +231,13 @@ TEST_CASE_TEMPLATE("[exponential]", B, BATCH_FLOAT_TYPES)
     {
         Test.test_exponential_functions();
     }
+
+#ifndef __FAST_MATH__
+    SUBCASE("exp range ends")
+    {
+        Test.test_range_ends();
+    }
+#endif
 
     SUBCASE("log")
     {

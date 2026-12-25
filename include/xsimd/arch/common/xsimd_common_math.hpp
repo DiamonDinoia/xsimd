@@ -670,11 +670,6 @@ namespace xsimd
                 {
                     return constants::maxlog<B>();
                 }
-
-                static constexpr B minlog() noexcept
-                {
-                    return constants::minlog<B>();
-                }
             };
 
             template <class B>
@@ -684,11 +679,6 @@ namespace xsimd
                 {
                     return constants::maxlog10<B>();
                 }
-
-                static constexpr B minlog() noexcept
-                {
-                    return constants::minlog10<B>();
-                }
             };
 
             template <class B>
@@ -697,11 +687,6 @@ namespace xsimd
                 static constexpr B maxlog() noexcept
                 {
                     return constants::maxlog2<B>();
-                }
-
-                static constexpr B minlog() noexcept
-                {
-                    return constants::minlog2<B>();
                 }
             };
 
@@ -881,6 +866,36 @@ namespace xsimd
                 }
             };
 
+            // Returns c * 2^k, the exponential of self, for c in (1/2, 2). Also correct when the result
+            // is subnormal and when 2^k alone overflows.
+            template <exp_reduction_tag Tag, class T, class A>
+            XSIMD_INLINE batch<T, A> exp_scale(batch<T, A> const& self, batch<T, A> const& k, batch<T, A> const& c) noexcept
+            {
+                using batch_type = batch<T, A>;
+                using uint_type = as_unsigned_integer_t<T>;
+                using ubatch_type = batch<uint_type, A>;
+                const auto ik = to_int(k);
+                if (all(abs(k) < batch_type(T(constants::maxexponentm1<T>()))))
+                {
+                    return ldexp(c, ik);
+                }
+                const auto uk = ::xsimd::bitwise_cast<uint_type>(ik);
+                const auto normal = ::xsimd::bitwise_cast<uint_type>(c) + (uk << constants::nmb<T>());
+                // limit * 2^k is the smallest normal value. When c < limit, one step of c + limit
+                // times 2^k is one subnormal step, so the sum rounds c once and the difference of
+                // the bits is the subnormal result. No operand is subnormal, which is slow on x86.
+                const auto limit_bits = (ubatch_type(1) - uk) << constants::nmb<T>();
+                const auto limit = ::xsimd::bitwise_cast<T>(limit_bits);
+                const auto subnormal = ::xsimd::bitwise_cast<uint_type>(c + limit) - limit_bits;
+                batch_type res = select(c < limit, ::xsimd::bitwise_cast<T>(subnormal), ::xsimd::bitwise_cast<T>(normal));
+                res = select(k < batch_type(T(-constants::maxexponent<T>() - constants::nmb<T>())), batch_type(0.), res);
+#ifndef __FAST_MATH__
+                // the sum is NaN for a NaN input
+                res = select(self < exp_reduction_base<batch_type, Tag>::maxlog(), res, self + constants::infinity<batch_type>());
+#endif
+                return res;
+            }
+
             template <exp_reduction_tag Tag, class A>
             XSIMD_INLINE batch<float, A> exp(batch<float, A> const& self) noexcept
             {
@@ -889,11 +904,7 @@ namespace xsimd
                 batch_type x;
                 batch_type k = reducer_t::reduce(self, x);
                 x = reducer_t::approx(x);
-                x = select(self <= reducer_t::minlog(), batch_type(0.), ldexp(x, to_int(k)));
-#ifndef __FAST_MATH__
-                x = select(self >= reducer_t::maxlog(), constants::infinity<batch_type>(), x);
-#endif
-                return x;
+                return exp_scale<Tag>(self, k, x);
             }
 
             template <exp_reduction_tag Tag, class A>
@@ -905,11 +916,7 @@ namespace xsimd
                 batch_type k = reducer_t::reduce(self, hi, lo, x);
                 batch_type c = reducer_t::approx(x);
                 c = reducer_t::finalize(x, c, hi, lo);
-                c = select(self <= reducer_t::minlog(), batch_type(0.), ldexp(c, to_int(k)));
-#ifndef __FAST_MATH__
-                c = select(self >= reducer_t::maxlog(), constants::infinity<batch_type>(), c);
-#endif
-                return c;
+                return exp_scale<Tag>(self, k, c);
             }
         }
 
