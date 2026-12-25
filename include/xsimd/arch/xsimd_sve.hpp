@@ -415,14 +415,30 @@ namespace xsimd
         template <class A, class T, detail::enable_arithmetic_t<T> = 0>
         XSIMD_INLINE batch<T, A> fms(batch<T, A> const& x, batch<T, A> const& y, batch<T, A> const& z, requires_arch<sve>) noexcept
         {
-            return -fnma(x, y, z, sve {});
+            // svnmsb is the fused x * y - z and keeps the sign of an exact zero
+            if constexpr (std::is_floating_point_v<T>)
+            {
+                return svnmsb_x(detail_sve::ptrue<T>(), x, y, z);
+            }
+            else
+            {
+                return -fnma(x, y, z, sve {});
+            }
         }
 
         // fnms: - x * y - z
         template <class A, class T, detail::enable_arithmetic_t<T> = 0>
         XSIMD_INLINE batch<T, A> fnms(batch<T, A> const& x, batch<T, A> const& y, batch<T, A> const& z, requires_arch<sve>) noexcept
         {
-            return -fma(x, y, z, sve {});
+            // svnmad is the fused -x * y - z and keeps the sign of an exact zero
+            if constexpr (std::is_floating_point_v<T>)
+            {
+                return svnmad_x(detail_sve::ptrue<T>(), x, y, z);
+            }
+            else
+            {
+                return -fma(x, y, z, sve {});
+            }
         }
 
         /**********************

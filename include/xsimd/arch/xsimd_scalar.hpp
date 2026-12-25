@@ -1107,7 +1107,7 @@ namespace xsimd
     template <class T>
     XSIMD_INLINE std::enable_if_t<std::is_floating_point_v<T>, T> fnms(const T& a, const T& b, const T& c) noexcept
     {
-        return -std::fma(a, b, c);
+        return std::fma(-a, b, -c);
     }
 
     namespace detail

@@ -1307,4 +1307,54 @@ TEST_CASE_TEMPLATE("[batch]", B, BATCH_TYPES)
         Test.test_boolean_conversions();
     }
 }
+
+TEST_CASE_TEMPLATE("[batch] fused_operations_exact_zero", B, BATCH_TYPES)
+{
+    using batch_type = B;
+    using value_type = typename B::value_type;
+
+    // fma, fms, fnma and fnms give the value and the zero sign of the scalar
+    // xsimd ops, which call std::fma for floats. The cases tell -(x*y) - z from
+    // -(x*z) - y and give exact zeros.
+    struct fused_case
+    {
+        value_type x, y, z;
+    };
+    const fused_case cases[] = {
+        { value_type(2), value_type(3), value_type(4) },
+        { value_type(1), value_type(1), value_type(1) },
+        { value_type(1), value_type(1), value_type(-1) },
+        { value_type(2), value_type(3), value_type(6) },
+        { value_type(2), value_type(3), value_type(-6) },
+        { value_type(0), value_type(1), value_type(0) },
+    };
+
+    auto check = [](batch_type res, value_type expected, char const* name)
+    {
+        std::array<value_type, batch_type::size> out;
+        res.store_unaligned(out.data());
+        INFO(name);
+        for (std::size_t i = 0; i < out.size(); ++i)
+        {
+            CHECK_SCALAR_EQ(out[i], expected);
+#if !defined(__FAST_MATH__) && !XSIMD_REASSOCIATIVE_MATH
+            if constexpr (std::is_floating_point_v<value_type>)
+            {
+                CHECK(std::signbit(out[i]) == std::signbit(expected));
+            }
+#endif
+        }
+    };
+
+    for (const fused_case& c : cases)
+    {
+        batch_type x(c.x), y(c.y), z(c.z);
+        check(xsimd::fma(x, y, z), xsimd::fma(c.x, c.y, c.z), "fma");
+        check(xsimd::fms(x, y, z), xsimd::fms(c.x, c.y, c.z), "fms");
+        check(xsimd::fnma(x, y, z), xsimd::fnma(c.x, c.y, c.z), "fnma");
+        check(xsimd::fnms(x, y, z), xsimd::fnms(c.x, c.y, c.z), "fnms");
+    }
+    // the fused -(2 * 3) - (-6) is +0, and a negation after the fusion gives -0
+    check(xsimd::fnms(batch_type(value_type(2)), batch_type(value_type(3)), batch_type(value_type(-6))), value_type(0), "fnms +0");
+}
 #endif

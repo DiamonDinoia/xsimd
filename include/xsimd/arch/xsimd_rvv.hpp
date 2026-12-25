@@ -642,6 +642,10 @@ namespace xsimd
                                 (__riscv_vnmsub),
                                 (__riscv_vnmsub),
                                 (__riscv_vfnmsub), , vec(vec, vec, vec))
+            XSIMD_RVV_OVERLOAD_FLOATS(rvvmsac,
+                                      (__riscv_vfmsac), , vec(vec, vec, vec))
+            XSIMD_RVV_OVERLOAD_FLOATS(rvvnmacc,
+                                      (__riscv_vfnmacc), , vec(vec, vec, vec))
 
 #define RISCV_VMSXX(XX)                                      \
     XSIMD_RVV_OVERLOAD3(rvvms##XX,                           \
@@ -777,18 +781,30 @@ namespace xsimd
         template <class A, class T, detail::enable_arithmetic_t<T> = 0>
         XSIMD_INLINE batch<T, A> fms(batch<T, A> const& x, batch<T, A> const& y, batch<T, A> const& z, requires_arch<rvv>) noexcept
         {
-            // also vfmsac(z, x, y), but lacking integer version
-            // also vfmsub(x, y, z), but lacking integer version
-            return -fnma(x, y, z);
+            // vfmsac is the fused x * y - z and keeps the sign of an exact zero
+            if constexpr (std::is_floating_point_v<T>)
+            {
+                return detail_rvv::rvvmsac(z, x, y);
+            }
+            else
+            {
+                return -fnma(x, y, z);
+            }
         }
 
         // fnms: - x * y - z
         template <class A, class T, detail::enable_arithmetic_t<T> = 0>
         XSIMD_INLINE batch<T, A> fnms(batch<T, A> const& x, batch<T, A> const& y, batch<T, A> const& z, requires_arch<rvv>) noexcept
         {
-            // also vfnmacc(z, x, y), but lacking integer version
-            // also vfnmadd(x, y, z), but lacking integer version
-            return -fma(z, x, y);
+            // vfnmacc is the fused -x * y - z and keeps the sign of an exact zero
+            if constexpr (std::is_floating_point_v<T>)
+            {
+                return detail_rvv::rvvnmacc(z, x, y);
+            }
+            else
+            {
+                return -fma(x, y, z);
+            }
         }
 
         /**********************
