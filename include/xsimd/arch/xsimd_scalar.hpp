@@ -647,15 +647,14 @@ namespace xsimd
         return std::pow(T(10), x);
     }
 #else
+    // exp(log(10) * x) amplifies the rounding error of the product
     XSIMD_INLINE float exp10(const float& x) noexcept
     {
-        const float ln10 = std::log(10.f);
-        return std::exp(ln10 * x);
+        return std::pow(10.f, x);
     }
     XSIMD_INLINE double exp10(const double& x) noexcept
     {
-        const double ln10 = std::log(10.);
-        return std::exp(ln10 * x);
+        return std::pow(10., x);
     }
 #endif
 
