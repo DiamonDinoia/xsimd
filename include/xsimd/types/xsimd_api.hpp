@@ -962,6 +962,10 @@ namespace xsimd
      * @param y a batch of integer or floating point values.
      * @param z a batch of integer or floating point values.
      * @return the result of the fused multiply-add operation.
+     * @note For floating point values, the result is rounded once if xsimd has a fused
+     * instruction for the operation on the target architecture. Otherwise the result can
+     * have two roundings, one after the product and one after the sum, unless the compiler
+     * fuses the two operations.
      */
     template <class T, class A>
     XSIMD_INLINE batch<T, A> fma(batch<T, A> const& x, batch<T, A> const& y, batch<T, A> const& z) noexcept
@@ -1023,6 +1027,7 @@ namespace xsimd
      * @param y a batch of integer or floating point values.
      * @param z a batch of integer or floating point values.
      * @return the result of the fused multiply-sub operation.
+     * @note The rounding is as for fma().
      */
     template <class T, class A>
     XSIMD_INLINE batch<T, A> fms(batch<T, A> const& x, batch<T, A> const& y, batch<T, A> const& z) noexcept
@@ -1039,6 +1044,7 @@ namespace xsimd
      * @param y a batch of integer or floating point values.
      * @param z a batch of integer or floating point values.
      * @return the result of the fused negated multiply-add operation.
+     * @note The rounding is as for fma().
      */
     template <class T, class A>
     XSIMD_INLINE batch<T, A> fnma(batch<T, A> const& x, batch<T, A> const& y, batch<T, A> const& z) noexcept
@@ -1055,6 +1061,7 @@ namespace xsimd
      * @param y a batch of integer or floating point values.
      * @param z a batch of integer or floating point values.
      * @return the result of the fused negated multiply-sub operation.
+     * @note The rounding is as for fma().
      */
     template <class T, class A>
     XSIMD_INLINE batch<T, A> fnms(batch<T, A> const& x, batch<T, A> const& y, batch<T, A> const& z) noexcept
