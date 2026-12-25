@@ -1999,19 +1999,20 @@ namespace xsimd
         }
 
         // reduce_max
-        template <class A, class T, class = std::enable_if_t<(sizeof(T) <= 2)>>
+        // double also splits in halves: clang 23 before 23.1.8 miscompiles the generic 512-bit fold (llvm/llvm-project#244138)
+        template <class A, class T, class = std::enable_if_t<(sizeof(T) <= 2 || std::is_same_v<T, double>)>>
         XSIMD_INLINE T reduce_max(batch<T, A> const& self, requires_arch<avx512f>) noexcept
         {
             batch<T, avx2> low(detail::lower_half(self)), high(detail::upper_half(self));
-            return reduce_max(max(low, high));
+            return reduce_max(max(high, low));
         }
 
         // reduce_min
-        template <class A, class T, class = std::enable_if_t<(sizeof(T) <= 2)>>
+        template <class A, class T, class = std::enable_if_t<(sizeof(T) <= 2 || std::is_same_v<T, double>)>>
         XSIMD_INLINE T reduce_min(batch<T, A> const& self, requires_arch<avx512f>) noexcept
         {
             batch<T, avx2> low(detail::lower_half(self)), high(detail::upper_half(self));
-            return reduce_min(min(low, high));
+            return reduce_min(min(high, low));
         }
 
         // reduce_mul
