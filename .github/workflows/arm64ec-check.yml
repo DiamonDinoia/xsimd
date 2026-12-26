@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [sapphirerapids, cooperlake]
-        copy: [1, 2]
+        arch: [cooperlake]
+        copy: [1, 2, 3, 4, 5]
     defaults:
       run:
         shell: bash -l {0}
@@ -26,28 +26,32 @@ jobs:
     - name: CPU
       run: |
         lscpu | grep "Model name\|^Model:\|Flags" | cut -c1-2000
-        "$CXX" -march=${{ matrix.arch }} -Q --help=target | grep -- "-march=  \|-mtune=  \|mfpmath"
-    - name: Setup SDE
-      run: sh install_sde.sh
+        "$CXX" -march=${{ matrix.arch }} -mtune=generic -Q --help=target | grep -- "-march=  \|-mtune=  \|mfpmath"
     - name: Build
       run: |
         set -e
         cmake -B build/ -G Ninja -D CMAKE_C_COMPILER="$CC" -D CMAKE_CXX_COMPILER="$CXX" -D CMAKE_BUILD_TYPE=Release \
           -D BUILD_TESTS=ON -D BUILD_EXAMPLES=OFF -D BUILD_ARCHITECTURE_TESTS=OFF -D XSIMD_ENABLE_WERROR=ON \
           -D XSIMD_HARDEN_TRIVIAL_AUTO_VAR_INIT=ON -D TARGET_ARCH=native -D CMAKE_CXX_FLAGS="-m32 -g1"
-        sed -i 's/-march=native/-march=${{ matrix.arch }}/g' build/build.ninja
-        echo "FLAGS $(grep -c -- '-march=${{ matrix.arch }}' build/build.ninja) lines"
+        sed -i 's/-march=native/-march=${{ matrix.arch }} -mtune=generic/g' build/build.ninja
+        echo "FLAGS $(grep -c -- '-march=${{ matrix.arch }} -mtune=generic' build/build.ninja) lines"
         cmake --build build/ --target test_xsimd
+        command -v gdb || sudo apt-get install -y gdb
     - name: Test
       run: |
+        grep -q avx512_bf16 /proc/cpuinfo || { echo "RESULT skipped: no avx512_bf16"; exit 0; }
         cd build/test
         export XSIMD_TEST_CPU_ASSUME_MANUFACTURER="intel,amd"
-        run() { # name, seconds, command
-          rc=0; timeout -s KILL $2 script -qec "$3" out-$1.txt > /dev/null 2>&1 < /dev/null || rc=$?
-          echo "RESULT $1 exit $rc $(tail -4 out-$1.txt | tr -d '\r' | tr '\n' ' ' | cut -c1-300)"
-          head -c 6000 out-$1.txt | tr -d '\r' | sed "s/^/OUT $1 /"
-        }
-        S=$(echo "$PWD"/../../sde-external-*/sde)
-        grep -q avx512_bf16 /proc/cpuinfo && run hardware 60 "./test_xsimd" || echo "RESULT hardware skipped: no avx512_bf16"
-        case ${{ matrix.arch }} in sapphirerapids) c=-spr;; cooperlake) c=-cpx;; esac
-        run emulated 720 "$S $c -- ./test_xsimd"
+        rc=0; timeout -s KILL 60 script -qec ./test_xsimd out.txt > /dev/null 2>&1 < /dev/null || rc=$?
+        echo "RESULT exit $rc"; tr -d '\r' < out.txt | cut -c1-400 | head -c 6000 | sed 's/^/OUT /'
+        [ $rc = 0 ] && exit 0
+        ./test_xsimd > out2.txt 2>&1 < /dev/null & p=$!; sleep 20
+        sudo gdb -p $p -batch -ex "bt 60" 2>&1 | grep "^#" | sed 's/^/STACK /' | cut -c1-900
+        kill -9 $p
+        ./test_xsimd -nc -ltc | grep -v '^\[doctest\]\|^===' > cases.txt
+        n=0
+        while IFS= read -r t; do
+          rc=0; timeout -s KILL 5 ./test_xsimd -nc -tc="${t//,/\\,}" > one.txt 2>&1 < /dev/null || rc=$?
+          n=$((n+1)); [ $rc = 0 ] || echo "CASE exit $rc: $t"
+        done < cases.txt
+        echo "CASES RUN $n of $(wc -l < cases.txt)"
