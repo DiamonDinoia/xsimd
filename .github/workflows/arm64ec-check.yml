@@ -41,10 +41,10 @@ jobs:
         F="-nologo -EHsc -std:c++17 -O2 -Ob2 -DNDEBUG -bigobj -wd4244 -wd4267 -wd4005 -wd4146 -wd4800 ${{ matrix.cfg.flag }}"
         F="${F//\/a/-a}"
         cc() { cl $F -I$2 -Itest -I_build/test -FAs -Fa$1.asm -c $3 -Fo$1.obj > $1.log 2>&1 || cat $1.log; }
-        cc old  probe/base/include probe/base/test_power.cpp & cc cur include test/test_power.cpp &
+        cc old  probe/base/include probe/base/test_power.cpp & cc cur include test/test_power.cpp & cc curbase probe/base/include test/test_power.cpp &
         cc table include probe/table/test_power.cpp & cc main include test/main.cpp &
         wait
-        for t in old cur table; do echo "== test $t"; python3 probe/frames.py $t.asm 'test_pow|ANON_TMP'; done
+        for t in old curbase cur table; do echo "== test $t"; python3 probe/frames.py $t.asm '^.test_pow'; done
     - name: Run the test
       shell: bash
       run: |
