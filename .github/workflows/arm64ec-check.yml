@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [native, cooperlake]
-        copy: [1, 2, 3, 4]
+        arch: [sapphirerapids, cooperlake]
+        copy: [1, 2]
     defaults:
       run:
         shell: bash -l {0}
@@ -26,33 +26,28 @@ jobs:
     - name: CPU
       run: |
         lscpu | grep "Model name\|^Model:\|Flags" | cut -c1-2000
-        "$CXX" -march=native -Q --help=target | grep -- "-march=  \|-mtune=  \|mfpmath"
+        "$CXX" -march=${{ matrix.arch }} -Q --help=target | grep -- "-march=  \|-mtune=  \|mfpmath"
+    - name: Setup SDE
+      run: sh install_sde.sh
     - name: Build
       run: |
+        set -e
         cmake -B build/ -G Ninja -D CMAKE_C_COMPILER="$CC" -D CMAKE_CXX_COMPILER="$CXX" -D CMAKE_BUILD_TYPE=Release \
           -D BUILD_TESTS=ON -D BUILD_EXAMPLES=OFF -D BUILD_ARCHITECTURE_TESTS=OFF -D XSIMD_ENABLE_WERROR=ON \
-          -D XSIMD_HARDEN_TRIVIAL_AUTO_VAR_INIT=ON -D TARGET_ARCH=${{ matrix.arch }} -D CMAKE_CXX_FLAGS="-m32 -g1"
+          -D XSIMD_HARDEN_TRIVIAL_AUTO_VAR_INIT=ON -D TARGET_ARCH=native -D CMAKE_CXX_FLAGS="-m32 -g1"
+        sed -i 's/-march=native/-march=${{ matrix.arch }}/g' build/build.ninja
+        echo "FLAGS $(grep -c -- '-march=${{ matrix.arch }}' build/build.ninja) lines"
         cmake --build build/ --target test_xsimd
-        command -v gdb || sudo apt-get install -y gdb
     - name: Test
       run: |
         cd build/test
         export XSIMD_TEST_CPU_ASSUME_MANUFACTURER="intel,amd"
-        ./test_xsimd > out.txt 2>&1 & p=$!
-        for i in $(seq 60); do kill -0 $p 2>/dev/null || break; sleep 1; done
-        if ! kill -0 $p 2>/dev/null; then
-          rc=0; wait $p || rc=$?; echo "RESULT exit $rc $(tail -3 out.txt | tr '\n' ' ')"; exit 0
-        fi
-        echo "RESULT hang after 60 s"
-        sudo gdb -p $p -batch -ex "bt 60" -ex "frame function doctest::ConsoleReporter::log_contexts" -ex "x/12i \$pc-24" -ex "info registers" 2>&1 | grep "^#\|=>\|0x" | sed 's/^/STACK /' | cut -c1-900
-        kill -9 $p
-        head -c 3000 out.txt | sed 's/^/OUT /'
-        ./test_xsimd -ltc | grep -v '^\[doctest\]\|^===' > cases.txt
-        echo "CASES $(wc -l < cases.txt)"
-        n=0
-        while IFS= read -r t; do
-          rc=0; timeout -s KILL 5 ./test_xsimd -tc="${t//,/\\,}" > one.txt 2>&1 < /dev/null || rc=$?
-          n=$((n+1)); [ $rc = 0 ] && continue
-          echo "CASE exit $rc: $t"; head -c 1500 one.txt | sed 's/^/ONE /'
-        done < cases.txt
-        echo "CASES RUN $n"
+        run() { # name, seconds, command
+          rc=0; timeout -s KILL $2 script -qec "$3" out-$1.txt > /dev/null 2>&1 < /dev/null || rc=$?
+          echo "RESULT $1 exit $rc $(tail -4 out-$1.txt | tr -d '\r' | tr '\n' ' ' | cut -c1-300)"
+          head -c 6000 out-$1.txt | tr -d '\r' | sed "s/^/OUT $1 /"
+        }
+        S=$(echo "$PWD"/../../sde-external-*/sde)
+        grep -q avx512_bf16 /proc/cpuinfo && run hardware 60 "./test_xsimd" || echo "RESULT hardware skipped: no avx512_bf16"
+        case ${{ matrix.arch }} in sapphirerapids) c=-spr;; cooperlake) c=-cpx;; esac
+        run emulated 720 "$S $c -- ./test_xsimd"
