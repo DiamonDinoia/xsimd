@@ -5,45 +5,51 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
-    runs-on: windows-11-arm
+  frames:
+    runs-on: ${{ matrix.cfg.os }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        abi:
-          - { name: "native", flag: "", machine: "arm64" }
-          - { name: "arm64ec", flag: "/arm64EC", machine: "arm64ec" }
-    name: ${{ matrix.abi.name }}
+        cfg:
+          - { name: "native", os: windows-11-arm, arch: arm64, flag: "" }
+          - { name: "arm64ec", os: windows-11-arm, arch: arm64, flag: "/arm64EC" }
+          - { name: "x64-avx512", os: windows-2025, arch: amd64, flag: "/arch:AVX512" }
+    name: ${{ matrix.cfg.name }}
     steps:
     - uses: ilammy/msvc-dev-cmd@v1
       with:
-        arch: arm64
+        arch: ${{ matrix.cfg.arch }}
         toolset: 14.44
     - run: python3 -m pip install ninja
     - uses: actions/checkout@v6
-    - name: Build and run the probes
-      shell: pwsh
+    - name: Get doctest
+      run: cmake -B _build -DBUILD_TESTS=ON -DDOWNLOAD_DOCTEST=ON -DCMAKE_BUILD_TYPE=Release -G Ninja
+    - name: Stack frames of single functions
+      shell: bash
       run: |
-        foreach ($o in "/O2", "/Od") {
-          cl /nologo /EHsc /std:c++17 /Zi $o ${{ matrix.abi.flag }} /Iinclude probe\probe.cpp /Fe:probe$($o.Substring(1)).exe /link /machine:${{ matrix.abi.machine }}
-          if ($LASTEXITCODE) { exit 1 }
-          foreach ($t in "f", "d") { foreach ($c in 0..8) {
-            & ".\probe$($o.Substring(1)).exe" $c $t; "  $o $t case $c exit $LASTEXITCODE" } }
-        }
-        exit 0
-    - name: Build the test
+        F="-nologo -EHsc -std:c++17 -O2 -Ob2 -DNDEBUG -bigobj ${{ matrix.cfg.flag }}"
+        F="${F//\/a/-a}"
+        for h in probe/base/include include; do
+          echo "== headers $h"
+          cl $F -I$h -FAs -Faf.asm -c probe/frames.cpp -Fof.obj
+          python3 probe/frames.py f.asm frame_
+        done
+    - name: Stack frames of the test
+      shell: bash
       run: |
-        cmake -B _build -DBUILD_TESTS=ON -DDOWNLOAD_DOCTEST=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTARGET_ARCH=neon64 -G Ninja
-        cmake --build _build --target test_xsimd
-      env:
-        CFLAGS: ${{ matrix.abi.flag }}
-        CXXFLAGS: ${{ matrix.abi.flag }}
-    - name: Run the power test under the debugger
-      shell: pwsh
+        F="-nologo -EHsc -std:c++17 -O2 -Ob2 -DNDEBUG -bigobj -wd4244 -wd4267 -wd4005 -wd4146 -wd4800 ${{ matrix.cfg.flag }}"
+        F="${F//\/a/-a}"
+        cc() { cl $F -I$2 -Itest -I_build/test -FAs -Fa$1.asm -c $3 -Fo$1.obj > $1.log 2>&1 || cat $1.log; }
+        cc old  probe/base/include probe/base/test_power.cpp & cc cur include test/test_power.cpp &
+        cc table include probe/table/test_power.cpp & cc main include test/main.cpp &
+        wait
+        for t in old cur table; do echo "== test $t"; python3 probe/frames.py $t.asm 'test_pow|ANON_TMP'; done
+    - name: Run the test
+      shell: bash
       run: |
-        ./_build/test/test_xsimd "-tc=*power*"; "power test exit $LASTEXITCODE"
-        $cdb = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers" -Recurse -Filter cdb.exe | Where-Object FullName -match "arm64" | Select-Object -First 1
-        "debugger $($cdb.FullName)"
-        if ($cdb) { & $cdb.FullName -g -G -lines -c "sxe c00000fd; g; kn 40; q" _build\test\test_xsimd.exe "-tc=*power*" -nc | Select-Object -First 120 }
-        exit 0
+        for t in old cur table; do
+          cl -nologo ${{ matrix.cfg.name == 'arm64ec' && '-arm64EC' || '' }} main.obj $t.obj -Fe$t.exe ${{ matrix.cfg.name == 'arm64ec' && '-link -machine:arm64ec' || '' }} > $t.link 2>&1 || cat $t.link
+          rc=0; ./$t.exe > $t.out 2>&1 || rc=$?
+          echo "== run $t exit $rc $(grep -a 'assertions\|CRASHED' $t.out | tr '\n' ' ')"
+        done
