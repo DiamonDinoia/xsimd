@@ -1,55 +1,51 @@
-name: arm64ec check
+name: 32-bit hang check
 on:
   push:
     branches: [triage/arm64ec-check]
 permissions:
   contents: read
 jobs:
-  frames:
-    runs-on: ${{ matrix.cfg.os }}
-    timeout-minutes: 40
+  hang:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        cfg:
-          - { name: "native", os: windows-11-arm, arch: arm64, flag: "" }
-          - { name: "arm64ec", os: windows-11-arm, arch: arm64, flag: "/arm64EC" }
-          - { name: "x64-avx512", os: windows-2025, arch: amd64, flag: "/arch:AVX512" }
-    name: ${{ matrix.cfg.name }}
+        copy: [1, 2, 3, 4, 5, 6, 7, 8]
+    defaults:
+      run:
+        shell: bash -l {0}
     steps:
-    - uses: ilammy/msvc-dev-cmd@v1
-      with:
-        arch: ${{ matrix.cfg.arch }}
-        toolset: 14.44
-    - run: python3 -m pip install ninja
     - uses: actions/checkout@v6
-    - name: Get doctest
-      run: cmake -B _build -DBUILD_TESTS=ON -DDOWNLOAD_DOCTEST=ON -DCMAKE_BUILD_TYPE=Release -G Ninja
-    - name: Stack frames of single functions
-      shell: bash
+    - uses: ./.github/actions/setup-compiler-apt
+      with: { compiler: gcc, version: '12', i386: true }
+    - uses: mamba-org/setup-micromamba@v2
+      with:
+        environment-file: environment.yml
+    - name: CPU
       run: |
-        F="-nologo -EHsc -std:c++17 -O2 -Ob2 -DNDEBUG -bigobj ${{ matrix.cfg.flag }}"
-        F="${F//\/a/-a}"
-        for h in probe/base/include include; do
-          echo "== headers $h"
-          cl $F -I$h -FAs -Faf.asm -c probe/frames.cpp -Fof.obj
-          python3 probe/frames.py f.asm frame_
-        done
-    - name: Stack frames of the test
-      shell: bash
+        lscpu | grep "Model name\|^Model:\|Flags" | cut -c1-2000
+        "$CXX" -march=native -Q --help=target | grep -- "-march=  \|-mtune=  \|mfpmath"
+    - name: Build
       run: |
-        F="-nologo -EHsc -std:c++17 -O2 -Ob2 -DNDEBUG -bigobj -wd4244 -wd4267 -wd4005 -wd4146 -wd4800 ${{ matrix.cfg.flag }}"
-        F="${F//\/a/-a}"
-        cc() { cl $F -I$2 -Itest -I_build/test -FAs -Fa$1.asm -c $3 -Fo$1.obj > $1.log 2>&1 || cat $1.log; }
-        cc old  probe/base/include probe/base/test_power.cpp & cc cur include test/test_power.cpp & cc curbase probe/base/include test/test_power.cpp &
-        cc table include probe/table/test_power.cpp & cc main include test/main.cpp &
-        wait
-        for t in old curbase cur table; do echo "== test $t"; python3 probe/frames.py $t.asm '^.test_pow'; done
-    - name: Run the test
-      shell: bash
+        cmake -B build/ -G Ninja -D CMAKE_C_COMPILER="$CC" -D CMAKE_CXX_COMPILER="$CXX" -D CMAKE_BUILD_TYPE=Release \
+          -D BUILD_TESTS=ON -D BUILD_EXAMPLES=OFF -D BUILD_ARCHITECTURE_TESTS=OFF -D XSIMD_ENABLE_WERROR=ON \
+          -D XSIMD_HARDEN_TRIVIAL_AUTO_VAR_INIT=ON -D TARGET_ARCH=native -D CMAKE_CXX_FLAGS="-m32 -g1"
+        cmake --build build/ --target test_xsimd
+        command -v gdb || sudo apt-get install -y gdb
+    - name: Test
       run: |
-        for t in old cur table; do
-          cl -nologo ${{ matrix.cfg.name == 'arm64ec' && '-arm64EC' || '' }} main.obj $t.obj -Fe$t.exe ${{ matrix.cfg.name == 'arm64ec' && '-link -machine:arm64ec' || '' }} > $t.link 2>&1 || cat $t.link
-          rc=0; ./$t.exe > $t.out 2>&1 || rc=$?
-          echo "== run $t exit $rc $(grep -a 'assertions\|CRASHED' $t.out | tr '\n' ' ')"
-        done
+        cd build/test
+        export XSIMD_TEST_CPU_ASSUME_MANUFACTURER="intel,amd"
+        ./test_xsimd > out.txt 2>&1 & p=$!
+        for i in $(seq 60); do kill -0 $p 2>/dev/null || break; sleep 1; done
+        if kill -0 $p 2>/dev/null; then
+          echo "RESULT hang after 60 s"
+          for i in 1 2 3; do
+            sudo gdb -p $p -batch -ex "bt 12" -ex "x/6i \$pc" -ex "info registers eflags mxcsr" 2>&1 | grep "^#\|=>\|0x\|mxcsr\|eflags" | sed 's/^/STACK /' | cut -c1-600
+            sleep 2
+          done
+          kill -9 $p
+        else
+          rc=0; wait $p || rc=$?; echo "RESULT exit $rc $(tail -3 out.txt | tr '\n' ' ')"
+        fi

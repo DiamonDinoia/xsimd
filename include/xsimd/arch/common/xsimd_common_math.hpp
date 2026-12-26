@@ -2024,156 +2024,6 @@ namespace xsimd
         }
 
         // pow
-        namespace detail
-        {
-            // Constants and minimax polynomials of the pow kernel.
-            template <class T>
-            struct pow_coef;
-
-            template <>
-            struct pow_coef<float>
-            {
-                static constexpr uint32_t sqrt_half = 0x3f3504f3;
-                static constexpr uint32_t upper_half_mask = 0xfffff000; // 12 of the 24 significant bits
-                static constexpr uint64_t two_thirds_hi = 0x3f2aa000;
-                static constexpr uint64_t two_thirds_lo = 0x392aaaab;
-                static constexpr float max_exponent = 0x1p32f; // |max_exponent log(x)| > max_exp_arg for x != 1
-                static constexpr float max_exp_arg = 110.f; // exp(110) overflows and exp(-110) rounds to 0
-
-                // (log((1 + s) / (1 - s)) - 2s - 2/3 s^3) / s^5 with z = s^2
-                template <class A>
-                static XSIMD_INLINE batch<float, A> log_tail(batch<float, A> const& z) noexcept
-                {
-                    return kernel::estrin<float, A, 0x3ecccd00, 0x3e92294d, 0x3e6fce64>(z);
-                }
-
-                // (exp(r) - 1 - r) / r^2
-                template <class A>
-                static XSIMD_INLINE batch<float, A> exp_tail(batch<float, A> const& r) noexcept
-                {
-                    return kernel::estrin<float, A, 0x3f000001, 0x3e2aaaab, 0x3d2aa96a, 0x3c0887fa, 0x3ab75aaf, 0x395136e2>(r);
-                }
-            };
-
-            template <>
-            struct pow_coef<double>
-            {
-                static constexpr uint64_t sqrt_half = 0x3fe6a09e667f3bcd;
-                static constexpr uint64_t upper_half_mask = 0xfffffffff8000000; // 26 of the 53 significant bits
-                static constexpr uint64_t two_thirds_hi = 0x3fe5555550000000;
-                static constexpr uint64_t two_thirds_lo = 0x3e45555555555555;
-                static constexpr double max_exponent = 0x1p64;
-                static constexpr double max_exp_arg = 750.;
-
-                template <class A>
-                static XSIMD_INLINE batch<double, A> log_tail(batch<double, A> const& z) noexcept
-                {
-                    return kernel::estrin<double, A, 0x3fd9999999999b30, 0x3fd2492492457db5, 0x3fcc71c722d5e0a3, 0x3fc745ce9e65b5f5, 0x3fc3b1eeb7bb7ead, 0x3fc0f7ff6fff3f0f, 0x3fc0e422d3ae4aba>(z);
-                }
-
-                template <class A>
-                static XSIMD_INLINE batch<double, A> exp_tail(batch<double, A> const& r) noexcept
-                {
-                    return kernel::estrin<double, A, 0x3fe0000000000000, 0x3fc555555555555c, 0x3fa555555555555e, 0x3f8111111110ebb5, 0x3f56c16c16c13574, 0x3f2a01a01b3ba19a, 0x3efa01a01b459aa8, 0x3ec71ddef96710cd, 0x3e927e4bf2b1796c, 0x3e5af6cc822edac3, 0x3e21f9df45b17d74>(r);
-                }
-            };
-
-            // Returns x. Fast-math does not reorder operations across this call, because the error terms of pow need the order.
-            template <class T, class A>
-            XSIMD_INLINE batch<T, A> ordered(batch<T, A> x) noexcept
-            {
-                detail::reassociation_barrier(x, "error terms of pow");
-                return x;
-            }
-
-            // Upper half of the significand. The product of two such values is exact, also without FMA.
-            template <class T, class A>
-            XSIMD_INLINE batch<T, A> pow_upper_bits(batch<T, A> const& x) noexcept
-            {
-                return x & ::xsimd::bitwise_cast<T>(batch<as_unsigned_integer_t<T>, A>(pow_coef<T>::upper_half_mask));
-            }
-
-            // log(x) = hi + lo for finite x > 0. The result hi has only the upper bits.
-            template <class T, class A>
-            XSIMD_INLINE batch<T, A> pow_log(batch<T, A> x, batch<T, A>& lo) noexcept
-            {
-                using batch_type = batch<T, A>;
-                using uint_type = as_unsigned_integer_t<T>;
-                using uint_batch = batch<uint_type, A>;
-                using coef_type = pow_coef<T>;
-                const batch_type one(1.), two(2.);
-                const batch_type twotonmb = constants::twotonmb<batch_type>();
-
-                // x = 2^k m with m in [sqrt(1/2), sqrt(2))
-                batch_type bias = twotonmb + batch_type(T(constants::maxexponent<T>()));
-#ifndef XSIMD_NO_DENORMALS
-                const auto subnormal = x < constants::smallestposval<batch_type>();
-                if (any(subnormal))
-                {
-                    x = select(subnormal, x * twotonmb, x);
-                    bias = select(subnormal, bias + batch_type(T(constants::nmb<T>())), bias);
-                }
-#endif
-                const uint_batch sqrt_half(coef_type::sqrt_half);
-                const uint_batch u = ::xsimd::bitwise_cast<uint_type>(x) + (::xsimd::bitwise_cast<uint_type>(one) - sqrt_half);
-                const batch_type k = ::xsimd::bitwise_cast<T>((u >> constants::nmb<T>()) | ::xsimd::bitwise_cast<uint_type>(twotonmb)) - bias;
-                const batch_type m = ::xsimd::bitwise_cast<T>((u & uint_batch((uint_type(1) << constants::nmb<T>()) - 1)) + sqrt_half);
-
-                // log(m) = 2 atanh(s) with s = sh + sl = f / d
-                const batch_type f = m - one;
-                const batch_type d = m + one;
-                const batch_type inv = one / d;
-                const batch_type s = f * inv;
-                const batch_type sh = pow_upper_bits(s);
-                const batch_type dh = pow_upper_bits(d);
-                const batch_type dl = m - ordered(dh - one);
-                const batch_type sl = inv * fnma(sh, dl, ordered(f - sh * dh));
-
-                // 2 atanh(s) / s = th + tl = 2 + 2/3 z + z^2 log_tail(z) with z = zh + zl = s^2
-                const batch_type sh2 = sh * sh;
-                const batch_type zh = pow_upper_bits(sh2);
-                const batch_type zl = fma(sl, sh + s, ordered(sh2 - zh));
-                const batch_type z = zh + zl;
-                const batch_type two_thirds_hi = detail::coef<batch_type, coef_type::two_thirds_hi>();
-                const batch_type two_thirds_lo = detail::coef<batch_type, coef_type::two_thirds_lo>();
-                const batch_type tail = fma(two_thirds_lo, z, fma(two_thirds_hi, zl, z * z * coef_type::log_tail(s * s)));
-                const batch_type ph = two_thirds_hi * zh;
-                const batch_type th = pow_upper_bits(two + ph);
-                const batch_type tl = tail + ordered(ph - ordered(th - two));
-
-                // k log(2) + (sh + sl) (th + tl)
-                const batch_type kh = k * constants::log_2hi<batch_type>();
-                const batch_type mh = sh * th;
-                const batch_type ml = fma(k, constants::log_2lo<batch_type>(), fma(sl, th, s * tl));
-                const batch_type hi = pow_upper_bits(kh + (mh + ml));
-                lo = ml + ordered(mh - ordered(hi - kh));
-                return hi;
-            }
-
-            // exp(hi + lo) for |hi| <= max_exp_arg, where lo is at most the lower half of hi.
-            template <class T, class A>
-            XSIMD_INLINE batch<T, A> pow_exp(batch<T, A> const& hi, batch<T, A> const& lo) noexcept
-            {
-                using batch_type = batch<T, A>;
-                using uint_batch = batch<as_unsigned_integer_t<T>, A>;
-                // The sum n rounds hi / log(2) to the integer k. Its low bits contain k + 2 maxexponent.
-                const batch_type to_int = batch_type(T(1.5)) * constants::twotonmb<batch_type>() + batch_type(T(2 * constants::maxexponent<T>()));
-                const batch_type n = ordered(hi * constants::invlog_2<batch_type>() + to_int);
-                const batch_type k = ordered(n - to_int);
-                const batch_type rh = ordered(hi - k * constants::log_2hi<batch_type>());
-                const batch_type rl = fnma(k, constants::log_2lo<batch_type>(), lo);
-                const batch_type r = rh + rl;
-                const batch_type y = batch_type(1.) + ordered(rh + ordered(fma(r * r, pow_coef<T>::exp_tail(r), rl)));
-
-                // 2^k can be out of range where the result is not, so scale in two steps.
-                const uint_batch e = ::xsimd::bitwise_cast<as_unsigned_integer_t<T>>(n);
-                const uint_batch e1 = e >> 1;
-                const batch_type scale1 = ::xsimd::bitwise_cast<T>(e1 << constants::nmb<T>());
-                const batch_type scale2 = ::xsimd::bitwise_cast<T>((e - e1) << constants::nmb<T>());
-                return ordered(y * scale1) * scale2;
-            }
-        }
-
         /* origin: boost/simd/arch/common/simd/function/pow.hpp*/
         /*
          * ====================================================
@@ -2187,45 +2037,27 @@ namespace xsimd
         XSIMD_INLINE batch<T, A> pow(batch<T, A> const& base, batch<T, A> const& exponent, requires_arch<common>) noexcept
         {
             using batch_type = batch<T, A>;
-            using coef_type = detail::pow_coef<T>;
             const auto zero = batch_type(0.);
             const auto one = batch_type(1.);
-            const auto x = abs(base);
-            const auto zero_or_inf = x == zero || isinf(x);
-
-            // A larger |y| gives the same result. The bound keeps each product finite.
-            const auto max_exponent = batch_type(coef_type::max_exponent);
-            const auto y = clip(exponent, -max_exponent, max_exponent);
-
-            // hi + lo = y log(x)
-            const auto y_hi = detail::pow_upper_bits(y);
-            batch_type log_lo;
-            const auto log_hi = detail::pow_log(x, log_lo);
-            const auto max_exp_arg = batch_type(coef_type::max_exp_arg);
-            const auto hi = clip(y_hi * log_hi, -max_exp_arg, max_exp_arg);
-            const auto lo = clip(fma(y, log_lo, detail::ordered(y - y_hi) * log_hi), -one, one);
-            auto z = detail::pow_exp(hi, lo);
-            // These results are exact in each rounding mode. A scale by 2^k cannot give them.
-            const auto exact = zero_or_inf || (isinf(exponent) && x != one);
-            if (any(exact))
-            {
-                // constants::infinity does not exist with fast-math.
-                const auto inf = ::xsimd::bitwise_cast<T>(batch<as_unsigned_integer_t<T>, A>(2 * constants::maxexponent<T>() + 1) << constants::nmb<T>());
-                z = select(exact, select((x < one) == (y < zero), inf, zero), z);
-            }
-
+            const auto infinite_exponent = isinf(exponent);
+            // x^(+/-0), 1^y, and (-1)^(+/-inf) all evaluate to 1.
+            const auto unit_result = exponent == zero || base == one || (base == -one && infinite_exponent);
+            const auto zero_pow_positive = base == zero && exponent > zero;
+            const auto log_arg = select(zero_pow_positive, one, abs(base));
+            // Compute exp(0) for unit results to avoid invalid conversions on WASM.
+            const auto exp_arg = select(unit_result, zero, exponent * log(log_arg));
+            auto z = select(zero_pow_positive, zero, exp(exp_arg));
+            const auto negative_base = base < zero;
             // y is odd iff |y| - 2*trunc(|y|/2) == 1. Avoid subtracting one,
             // which can round large even exponents to an even integer.
-            const auto abs_exponent = abs(y);
+            const auto abs_exponent = abs(exponent);
             const auto half_trunc = trunc(abs_exponent * T(0.5));
             const auto rem = abs_exponent - (half_trunc + half_trunc);
             const auto odd_exponent = rem == one;
             const auto int_exponent = (rem == zero) || odd_exponent;
-            z = select(odd_exponent, z | bitofsign(base), z);
-            const auto invalid = isnan(base) || isnan(exponent) || (base < zero && !(int_exponent || zero_or_inf));
-            z = select(invalid, constants::nan<batch_type>(), z);
-            // x^(+/-0) and 1^y are 1, also for NaN.
-            return select(exponent == zero || base == one, one, z);
+            z = select(odd_exponent && negative_base, -z, z);
+            const auto invalid = negative_base && !(int_exponent || infinite_exponent);
+            return select(invalid, constants::nan<batch_type>(), z);
         }
 
         template <class A, class T>
