@@ -2088,12 +2088,12 @@ namespace xsimd
 
             // Upper half of the significand. The product of two such values is exact, also without FMA.
             template <class T, class A>
-            XSIMD_INLINE batch<T, A> upper_half(batch<T, A> const& x) noexcept
+            XSIMD_INLINE batch<T, A> pow_upper_bits(batch<T, A> const& x) noexcept
             {
                 return x & ::xsimd::bitwise_cast<T>(batch<as_unsigned_integer_t<T>, A>(pow_coef<T>::upper_half_mask));
             }
 
-            // log(x) = hi + lo for finite x > 0. The result hi is an upper_half.
+            // log(x) = hi + lo for finite x > 0. The result hi has only the upper bits.
             template <class T, class A>
             XSIMD_INLINE batch<T, A> pow_log(batch<T, A> x, batch<T, A>& lo) noexcept
             {
@@ -2124,28 +2124,28 @@ namespace xsimd
                 const batch_type d = m + one;
                 const batch_type inv = one / d;
                 const batch_type s = f * inv;
-                const batch_type sh = upper_half(s);
-                const batch_type dh = upper_half(d);
+                const batch_type sh = pow_upper_bits(s);
+                const batch_type dh = pow_upper_bits(d);
                 const batch_type dl = m - ordered(dh - one);
                 const batch_type sl = inv * fnma(sh, dl, ordered(f - sh * dh));
 
                 // 2 atanh(s) / s = th + tl = 2 + 2/3 z + z^2 log_tail(z) with z = zh + zl = s^2
                 const batch_type sh2 = sh * sh;
-                const batch_type zh = upper_half(sh2);
+                const batch_type zh = pow_upper_bits(sh2);
                 const batch_type zl = fma(sl, sh + s, ordered(sh2 - zh));
                 const batch_type z = zh + zl;
                 const batch_type two_thirds_hi = detail::coef<batch_type, coef_type::two_thirds_hi>();
                 const batch_type two_thirds_lo = detail::coef<batch_type, coef_type::two_thirds_lo>();
                 const batch_type tail = fma(two_thirds_lo, z, fma(two_thirds_hi, zl, z * z * coef_type::log_tail(s * s)));
                 const batch_type ph = two_thirds_hi * zh;
-                const batch_type th = upper_half(two + ph);
+                const batch_type th = pow_upper_bits(two + ph);
                 const batch_type tl = tail + ordered(ph - ordered(th - two));
 
                 // k log(2) + (sh + sl) (th + tl)
                 const batch_type kh = k * constants::log_2hi<batch_type>();
                 const batch_type mh = sh * th;
                 const batch_type ml = fma(k, constants::log_2lo<batch_type>(), fma(sl, th, s * tl));
-                const batch_type hi = upper_half(kh + (mh + ml));
+                const batch_type hi = pow_upper_bits(kh + (mh + ml));
                 lo = ml + ordered(mh - ordered(hi - kh));
                 return hi;
             }
@@ -2198,7 +2198,7 @@ namespace xsimd
             const auto y = clip(exponent, -max_exponent, max_exponent);
 
             // hi + lo = y log(x)
-            const auto y_hi = detail::upper_half(y);
+            const auto y_hi = detail::pow_upper_bits(y);
             batch_type log_lo;
             const auto log_hi = detail::pow_log(x, log_lo);
             const auto max_exp_arg = batch_type(coef_type::max_exp_arg);

@@ -1,0 +1,49 @@
+name: arm64ec check
+on:
+  push:
+    branches: [triage/arm64ec-check]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        abi:
+          - { name: "native", flag: "", machine: "arm64" }
+          - { name: "arm64ec", flag: "/arm64EC", machine: "arm64ec" }
+    name: ${{ matrix.abi.name }}
+    steps:
+    - uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: arm64
+        toolset: 14.44
+    - run: python3 -m pip install ninja
+    - uses: actions/checkout@v6
+    - name: Build and run the probes
+      shell: pwsh
+      run: |
+        foreach ($o in "/O2", "/Od") {
+          cl /nologo /EHsc /std:c++17 /Zi $o ${{ matrix.abi.flag }} /Iinclude probe\probe.cpp /Fe:probe$($o.Substring(1)).exe /link /machine:${{ matrix.abi.machine }}
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($t in "f", "d") { foreach ($c in 0..8) {
+            & ".\probe$($o.Substring(1)).exe" $c $t; "  $o $t case $c exit $LASTEXITCODE" } }
+        }
+        exit 0
+    - name: Build the test
+      run: |
+        cmake -B _build -DBUILD_TESTS=ON -DDOWNLOAD_DOCTEST=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTARGET_ARCH=neon64 -G Ninja
+        cmake --build _build --target test_xsimd
+      env:
+        CFLAGS: ${{ matrix.abi.flag }}
+        CXXFLAGS: ${{ matrix.abi.flag }}
+    - name: Run the power test under the debugger
+      shell: pwsh
+      run: |
+        ./_build/test/test_xsimd "-tc=*power*"; "power test exit $LASTEXITCODE"
+        $cdb = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers" -Recurse -Filter cdb.exe | Where-Object FullName -match "arm64" | Select-Object -First 1
+        "debugger $($cdb.FullName)"
+        if ($cdb) { & $cdb.FullName -g -G -lines -c "sxe c00000fd; g; kn 40; q" _build\test\test_xsimd.exe "-tc=*power*" -nc | Select-Object -First 120 }
+        exit 0
