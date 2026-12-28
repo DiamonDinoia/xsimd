@@ -47,4 +47,5 @@
 
 #if XSIMD_WITH_EMULATED
 #include "./xsimd_emulated_register.hpp"
+#include "./xsimd_std_simd_register.hpp"
 #endif

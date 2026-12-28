@@ -33,7 +33,7 @@ Enabling emulated architecture
 ------------------------------
 
 When the compiler macro ``XSIMD_WITH_EMULATED`` is set to ``1``, xsimd also
-exhibits an emulated architecture.
+exhibits an emulated architecture, and one on top of ``std::simd``.
 
 See :ref:`emulated-mode` for all available architectures.
 

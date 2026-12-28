@@ -18,6 +18,7 @@
 
 #if XSIMD_WITH_EMULATED
 #include "./xsimd_emulated.hpp"
+#include "./xsimd_std_simd.hpp"
 #endif
 
 #if XSIMD_WITH_SSE2

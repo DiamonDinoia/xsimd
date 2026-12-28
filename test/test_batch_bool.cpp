@@ -1003,9 +1003,9 @@ TEST_CASE_TEMPLATE("batch_bool mask hygiene", B, BATCH_TYPES)
 }
 
 #if XSIMD_WITH_EMULATED
-TEST_CASE("emulated batch_bool construction")
+TEST_CASE_TEMPLATE("emulated batch_bool construction", A, xsimd::emulated<96>, xsimd::std_simd<96>)
 {
-    using M = xsimd::batch_bool<float, xsimd::emulated<96>>;
+    using M = xsimd::batch_bool<float, A>;
 
     M const all_true(true);
     CHECK(all_true.get(0));
@@ -1016,15 +1016,39 @@ TEST_CASE("emulated batch_bool construction")
     CHECK_FALSE(lanes.get(1));
     CHECK(lanes.get(2));
 
-    xsimd::batch<float, xsimd::emulated<96>> const values(1.f, 2.f, 3.f);
+    xsimd::batch<float, A> const values(1.f, 2.f, 3.f);
     CHECK(values.get(0) == 1.f);
     CHECK(values.get(1) == 2.f);
     CHECK(values.get(2) == 3.f);
 
     CHECK_UNARY(xsimd::any(lanes));
     CHECK_FALSE(xsimd::all(lanes));
-    xsimd::batch<float, xsimd::emulated<96>> const others(4.f, 5.f, 6.f);
+    xsimd::batch<float, A> const others(4.f, 5.f, 6.f);
     CHECK(xsimd::select(lanes, values, others).get(1) == 5.f);
+    CHECK(xsimd::batch<float, A>(lanes).get(2) == 1.f);
+}
+
+#if _GLIBCXX_RELEASE >= 11 && !defined(__AVX512F__)
+static_assert(!std::is_same_v<xsimd::std_simd<128>, xsimd::emulated<128>>, "libstdc++ has std vectors");
+#endif
+
+TEST_CASE_TEMPLATE("std_simd batch_bool lanes", B, xsimd::batch<int8_t, xsimd::std_simd<256>>, xsimd::batch<uint16_t, xsimd::std_simd<192>>, xsimd::batch<float, xsimd::std_simd<192>>, xsimd::batch<double, xsimd::std_simd<256>>)
+{
+    using T = typename B::value_type;
+    using M = typename B::batch_bool_type;
+
+    bool flags[B::size];
+    for (std::size_t i = 0; i < B::size; ++i)
+        flags[i] = i % 3 == 0;
+    M const loaded = M::load_unaligned(flags);
+    B const values = xsimd::select(loaded, B(T(1)), B(T(0)));
+    // Kernels combine the bits of masks, so each kernel must make the same lanes.
+    for (M const& m : { loaded, values == B(T(1)), values > B(T(0)), !(values == B(T(0))), M::from_mask(loaded.mask()) })
+        for (std::size_t i = 0; i < B::size; ++i)
+            CHECK_EQ(m.data[i], loaded.data[i]);
+    CHECK_EQ(xsimd::count(loaded), (B::size + 2) / 3);
+    CHECK_UNARY(xsimd::all(xsimd::incr_if(values, !loaded) == B(T(1))));
+    CHECK_UNARY(xsimd::all(xsimd::decr_if(values, loaded) == B(T(0))));
 }
 #endif
 

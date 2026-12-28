@@ -170,6 +170,8 @@ TEST_CASE("[std_simd emulated interop]")
 {
     check_all_libraries<xsimd::batch<float, xsimd::emulated<320>>>();
     check_all_libraries<xsimd::batch<signed char, xsimd::emulated<1024>>>();
+    check_all_libraries<xsimd::batch<float, xsimd::std_simd<320>>>();
+    check_all_libraries<xsimd::batch<signed char, xsimd::std_simd<1024>>>();
 }
 #endif
 

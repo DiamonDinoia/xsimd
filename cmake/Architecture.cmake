@@ -44,10 +44,10 @@ endfunction()
 
 # Get xsimd flags for emulated architecture
 function(xsimd_get_emulated_arch_flags out_list arch)
-    if(arch MATCHES "emulated[-_<]([0-9]+)>?")
+    if(arch MATCHES "(emulated|std_simd)[-_<]([0-9]+)>?")
         set(
             ${out_list}
-            "-DXSIMD_DEFAULT_ARCH=emulated<${CMAKE_MATCH_1}>;-DXSIMD_WITH_EMULATED=1"
+            "-DXSIMD_DEFAULT_ARCH=${CMAKE_MATCH_1}<${CMAKE_MATCH_2}>;-DXSIMD_WITH_EMULATED=1"
             PARENT_SCOPE
         )
     else()
@@ -423,7 +423,7 @@ function(xsimd_target_set_arch target scope)
         xsimd_get_native_arch_flags(flags)
     elseif(arch STREQUAL "generic")
         set(flags)
-    elseif(arch MATCHES "emulated")
+    elseif(arch MATCHES "emulated|std_simd")
         xsimd_get_emulated_arch_flags(flags "${arch}")
     elseif(target_arch STREQUAL "arm32")
         xsimd_get_arm32_arch_flags(flags "${arch}" "${ARG_ARM32_BASELINE}")

@@ -6,7 +6,7 @@ concurrency:
 
 jobs:
   build-unix:
-    name: 'Unix C++${{ matrix.cxx-version }}'
+    name: 'Unix C++${{ matrix.cxx-version }} ${{ matrix.arch }}'
     runs-on: ${{ matrix.os || 'ubuntu-latest' }}
     strategy:
       matrix:
@@ -14,6 +14,9 @@ jobs:
         include:
         - cxx-version: 26
           os: ubuntu-26.04
+        - cxx-version: 26
+          os: ubuntu-26.04
+          arch: 'std_simd<256>'
     steps:
     - uses: actions/checkout@v6
     - name: Setup compiler
@@ -23,7 +26,7 @@ jobs:
         compiler: gcc
         version: 16
     - name: Setup
-      run: cmake -B build/ -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON -DDOWNLOAD_DOCTEST=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=${{matrix.cxx-version}}
+      run: cmake -B build/ -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON -DDOWNLOAD_DOCTEST=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=${{matrix.cxx-version}} -DTARGET_ARCH="${{ matrix.arch || 'native' }}"
     - name: Build
       run: cmake --build build/
     - name: Test

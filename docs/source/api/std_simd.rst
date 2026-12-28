@@ -31,8 +31,9 @@ ambiguous if one overload takes the raw register and another one takes the
 standard type.
 
 No macro turns the conversions on. Include the standard header before or after
-``xsimd.hpp``. `xsimd` itself does not include it: `xsimd` finds the standard
-types by their members (``value_type``, ``abi_type``, ``mask_type`` and
+``xsimd.hpp``. `xsimd` itself includes it only for the :ref:`std_simd
+architecture <emulated-mode>`. `xsimd` finds the standard types by their members
+(``value_type``, ``abi_type``, ``mask_type`` and
 ``size()``). A type of another library with the same members also converts.
 
 A vector goes through its SIMD register. A width without a standard register,

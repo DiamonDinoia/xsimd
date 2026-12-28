@@ -12,7 +12,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    name: 'RISC-V RVV${{ matrix.vector_bits }}'
+    name: "RISC-V ${{ matrix.name || format('RVV{0}', matrix.vector_bits) }}"
     strategy:
       fail-fast: false
       matrix:
@@ -30,6 +30,9 @@ jobs:
           # See 8b8168722d1ab425186efd2cddb1e29aba8b9c02 for more details.
           - sys: { compiler: 'gcc', gcc_runtime: '14'}
             vector_bits: 128
+        include:
+          # Without RVV the default architecture is std_simd<128>.
+          - { sys: { compiler: 'gcc', gcc_runtime: '14'}, vector_bits: 128, name: 'std_simd<128>', arch: 'native', flags: '-DXSIMD_WITH_EMULATED=1' }
     steps:
     - name: Checkout xsimd
       uses: actions/checkout@v6
@@ -50,13 +53,15 @@ jobs:
       run: |
         sudo apt-get -y -qq install ninja-build
     - name: Setup
+      env:
+        CXXFLAGS: ${{ matrix.flags }}
       run: >
         cmake -S . -B _build
         -GNinja
         -DBUILD_TESTS=ON
         -DDOWNLOAD_DOCTEST=ON
         -DCMAKE_BUILD_TYPE=Release
-        -DTARGET_ARCH=rvv_${{ matrix.vector_bits }}
+        -DTARGET_ARCH=${{ matrix.arch || format('rvv_{0}', matrix.vector_bits) }}
     - name: Build
       run: cmake --build _build
     - name: Set CPU feature test expectations

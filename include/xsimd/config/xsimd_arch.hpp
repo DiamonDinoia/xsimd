@@ -159,7 +159,12 @@ namespace xsimd
     using all_s390x_architectures = arch_list<vxe>;
     using all_architectures = typename detail::join<all_power_architectures, all_riscv_architectures, all_loongarch_architectures, all_wasm_architectures, all_arm_architectures, all_x86_architectures, all_s390x_architectures>::type;
 
+#if XSIMD_WITH_EMULATED
+    // std_simd<128> is the last resort of a target without a native architecture.
+    using supported_architectures = std::conditional_t<std::is_same_v<detail::supported<all_architectures>::type, arch_list<>>, arch_list<std_simd<128>>, detail::supported<all_architectures>::type>;
+#else
     using supported_architectures = typename detail::supported<all_architectures>::type;
+#endif
 
     using x86_arch = typename detail::supported<all_x86_architectures>::type::best;
     using arm_arch = typename detail::supported<all_arm_architectures>::type::best;

@@ -15,6 +15,7 @@
 #include "test_utils.hpp"
 
 #include <climits>
+#include <limits>
 #include <type_traits>
 
 namespace xsimd
@@ -473,4 +474,26 @@ TEST_CASE_TEMPLATE("[batch int tests]", B, BATCH_INT_TYPES)
         }
     }
 }
+
+#if XSIMD_WITH_EMULATED
+TEST_CASE_TEMPLATE("[std_simd integer limits]", T, int8_t, int16_t, int32_t, int64_t)
+{
+    using B = xsimd::batch<T, xsimd::std_simd<256>>;
+    B const lowest(std::numeric_limits<T>::min()), highest(std::numeric_limits<T>::max());
+    int const last = 8 * sizeof(T) - 1;
+    CHECK_UNARY(xsimd::all((lowest >> last) == B(T(-1))));
+    CHECK_UNARY(xsimd::all((highest >> last) == B(T(0))));
+    if constexpr (sizeof(T) < sizeof(int))
+    {
+        CHECK_UNARY(xsimd::all(highest + B(T(1)) == lowest));
+        CHECK_UNARY(xsimd::all(lowest - B(T(1)) == highest));
+        CHECK_UNARY(xsimd::all(highest * highest == B(T(1))));
+        // GCC 16.2 folds x / -1 == x to x == 0 on 8 and 16-bit lanes if it sees the constant.
+        T volatile minus_one = -1;
+        CHECK_UNARY(xsimd::all(lowest / B(minus_one) == lowest));
+        CHECK_UNARY(xsimd::all(-lowest == lowest));
+        CHECK_EQ(xsimd::reduce_add(highest), T(-int(B::size)));
+    }
+}
+#endif
 #endif

@@ -9,13 +9,16 @@ defaults:
 jobs:
   build:
     runs-on: ubuntu-latest
-    name: '${{ matrix.sys.compiler }} - emulated<${{ matrix.sys.size }}>'
+    name: '${{ matrix.sys.compiler }} - ${{ matrix.sys.arch }}'
     strategy:
       matrix:
         sys:
-          - { compiler: 'g++',   size: '128'}
-          - { compiler: 'g++',   size: '256'}
-          - { compiler: 'g++',   size: '512'}
+          - { compiler: 'g++',     arch: 'emulated<128>'}
+          - { compiler: 'g++',     arch: 'emulated<256>'}
+          - { compiler: 'g++',     arch: 'emulated<512>'}
+          - { compiler: 'g++',     arch: 'std_simd<128>'}
+          - { compiler: 'g++',     arch: 'std_simd<512>'}
+          - { compiler: 'clang++', arch: 'std_simd<256>'}
     steps:
     - name: Checkout xsimd
       uses: actions/checkout@v6
@@ -35,7 +38,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_CXX_COMPILER=${{ matrix.sys.compiler }} \
           -DXSIMD_ENABLE_WERROR=ON \
-          -DTARGET_ARCH="emulated<${{ matrix.sys.size }}>" \
+          -DTARGET_ARCH="${{ matrix.sys.arch }}" \
           -DCMAKE_CXX_FLAGS="${CXXFLAGS}" \
           -GNinja
     - name: Build

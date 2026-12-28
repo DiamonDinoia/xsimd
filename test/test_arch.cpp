@@ -22,7 +22,11 @@
 static_assert(xsimd::default_arch::supported(), "default arch must be supported");
 static_assert(std::is_same_v<xsimd::default_arch, xsimd::best_arch>, "default arch is the best available");
 static_assert(xsimd::supported_architectures::contains<xsimd::default_arch>(), "default arch is supported");
+#if XSIMD_WITH_EMULATED
+static_assert(xsimd::all_architectures::contains<xsimd::default_arch>() || std::is_same_v<xsimd::default_arch, xsimd::std_simd<128>>, "default arch is a valid arch or the last resort");
+#else
 static_assert(xsimd::all_architectures::contains<xsimd::default_arch>(), "default arch is a valid arch");
+#endif
 #else
 namespace xsimd
 {
